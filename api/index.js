@@ -180,7 +180,9 @@ async function handle(request) {
         path.endsWith(".m3u8");
 
       const outHeaders = { ...corsHeaders() };
-      for (const h of ["Content-Length", "Content-Range", "Accept-Ranges"]) {
+      // No copiar Content-Length: en .m3u8 el cuerpo reescrito cambia de tamaño
+      // y Vercel rechaza la respuesta con 502 si el tamaño declarado no coincide.
+      for (const h of ["Content-Range", "Accept-Ranges"]) {
         const v = res.headers.get(h);
         if (v) outHeaders[h] = v;
       }
@@ -228,7 +230,10 @@ export default async function handler(req, res) {
       try { res.setHeader(key, value); } catch (e) {}
     });
     if (response.body) {
-      Readable.fromWeb(response.body).pipe(res);
+      const nodeStream = Readable.fromWeb(response.body);
+      nodeStream.on("error", () => { try { res.end(); } catch (e) {} });
+      res.on("error", () => {});
+      nodeStream.pipe(res);
     } else {
       res.end();
     }
