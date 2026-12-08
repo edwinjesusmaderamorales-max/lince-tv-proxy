@@ -151,27 +151,6 @@ async function handle(request) {
       });
     }
 
-    if (url.pathname === "/api/diag-stream") {
-      // Diagnóstico temporal: qué ve el proxy al pedir un stream (status real
-      // del proveedor, URL final tras redirects, primeros caracteres).
-      const serverId = url.searchParams.get("server");
-      const path = url.searchParams.get("path");
-      if (!serverId || !path) return errorResponse("Faltan los parámetros server y path");
-      const config = await fetchConfig();
-      const server = findServer(config, serverId);
-      if (!server) return errorResponse("Servidor no encontrado o deshabilitado", 404);
-      const upstream = joinUrl(server.url, path);
-      const res = await fetch(upstream, { redirect: "follow" });
-      const text = await res.text();
-      return jsonResponse({
-        upstream: upstream,
-        finalUrl: res.url || upstream,
-        status: res.status,
-        contentType: res.headers.get("Content-Type") || "",
-        snippet: text.slice(0, 200),
-      });
-    }
-
     if (url.pathname === "/api/stream") {
       const serverId = url.searchParams.get("server");
       const path = url.searchParams.get("path");
