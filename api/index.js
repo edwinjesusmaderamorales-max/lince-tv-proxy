@@ -64,10 +64,38 @@ function errorResponse(message, status = 400) {
   return jsonResponse({ error: message }, status);
 }
 
+// Caché en memoria de la config del panel (90 s). Sin esto, CADA petición de
+// video esperaba primero la lectura completa de la config (~0,5-1 s medidos)
+// antes de pedir el stream al proveedor. Con caché, solo la primera petición
+// de cada ventana paga esa lectura; un cambio en el panel se refleja en
+// máximo 90 segundos. Las peticiones simultáneas comparten una sola lectura.
+const CONFIG_CACHE_MS = 90 * 1000;
+let configCache = null; // { at: number, data: object }
+let configInFlight = null;
+
 async function fetchConfig() {
-  const res = await fetch(CONFIG_URL, { headers: { Accept: "application/json" } });
-  if (!res.ok) throw new Error("No se pudo leer la config del panel (HTTP " + res.status + ")");
-  return await res.json();
+  const now = Date.now();
+  if (configCache && now - configCache.at < CONFIG_CACHE_MS) {
+    return configCache.data;
+  }
+  if (configInFlight) return configInFlight;
+  configInFlight = (async () => {
+    try {
+      const res = await fetch(CONFIG_URL, { headers: { Accept: "application/json" } });
+      if (!res.ok) throw new Error("No se pudo leer la config del panel (HTTP " + res.status + ")");
+      const data = await res.json();
+      configCache = { at: Date.now(), data };
+      return data;
+    } catch (err) {
+      // Si el panel falla pero hay una copia anterior, usarla antes que
+      // tumbar el video: la config cambia rara vez.
+      if (configCache) return configCache.data;
+      throw err;
+    } finally {
+      configInFlight = null;
+    }
+  })();
+  return configInFlight;
 }
 
 function findServer(config, id) {
